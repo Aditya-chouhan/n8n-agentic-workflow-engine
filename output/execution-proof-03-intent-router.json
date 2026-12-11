@@ -1,0 +1,25 @@
+{
+  "execution_id": "exec_router_551029",
+  "workflow_name": "03 - Inbound Intent Scoring & SLA Router",
+  "status": "success",
+  "evaluated_at": "2026-11-22T08:30:00.123Z",
+  "lead": {
+    "name": "Alex Mercer",
+    "email": "alex.mercer@stripe.com",
+    "company": "Stripe",
+    "headcount": 8000
+  },
+  "scoring_breakdown": {
+    "firmographic_score": 40,
+    "intent_score": 40,
+    "tech_stack_score": 20,
+    "composite_score": 100
+  },
+  "routing_decision": {
+    "tier": "tier_1_vip_sla",
+    "sla_target_minutes": 5,
+    "pager_alert_dispatched": true,
+    "calendly_vip_link": "https://calendly.com/enterprise-sales/priority-onboarding?email=alex.mercer%40stripe.com",
+    "slack_notification_channel": "#gtm-vip-inbounds"
+  }
+}

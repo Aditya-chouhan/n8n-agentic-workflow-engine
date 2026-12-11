@@ -1,0 +1,15 @@
+{
+  "execution": {
+    "id": "exec_987123",
+    "mode": "webhook",
+    "lastNodeExecuted": "Tier 1: Apollo Enrichment",
+    "error": {
+      "message": "ETIMEDOUT: Connection to api.apollo.io timed out after 8000ms",
+      "stack": "Error: ETIMEDOUT\n    at TLSSocket.onConnectTimeout (node:net:604:12)\n    at TLSSocket.emit (node:events:517:28)"
+    }
+  },
+  "workflow": {
+    "id": "wf_enrichment_v2",
+    "name": "02 - Waterfall Enrichment Pipeline"
+  }
+}

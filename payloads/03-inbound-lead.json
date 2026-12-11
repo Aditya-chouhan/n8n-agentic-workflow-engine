@@ -1,0 +1,9 @@
+{
+  "name": "Alex Mercer",
+  "email": "alex.mercer@stripe.com",
+  "company": "Stripe",
+  "employee_count": 8000,
+  "intent_action": "demo_request",
+  "tech_stack": ["salesforce", "snowflake", "segment", "aws"],
+  "source": "website_pricing_page"
+}

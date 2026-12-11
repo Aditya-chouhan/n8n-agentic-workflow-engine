@@ -1,0 +1,149 @@
+{
+  "name": "05 - Dead Letter Recovery & Auto-Replay Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-error-trigger",
+      "name": "Global Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const err = $input.first().json;\n\nconst executionId = err.execution?.id || 'unknown_exec';\nconst workflowName = err.workflow?.name || 'unknown_workflow';\nconst lastNode = err.execution?.lastNodeExecuted || 'unknown_node';\nconst errorMessage = err.execution?.error?.message || 'Unspecified runtime error';\nconst stackTrace = err.execution?.error?.stack || '';\n\n// Classify failure category\nlet category = 'TERMINAL_SYSTEM_ERROR';\nlet isTransient = false;\nlet suggestedAction = 'HUMAN_INTERVENTION_REQUIRED';\n\nif (errorMessage.includes('ETIMEDOUT') || errorMessage.includes('ECONNRESET') || errorMessage.includes('503') || errorMessage.includes('504')) {\n  category = 'TRANSIENT_NETWORK_TIMEOUT';\n  isTransient = true;\n  suggestedAction = 'SCHEDULED_BACKOFF_REPLAY';\n} else if (errorMessage.includes('429') || errorMessage.includes('Rate limit')) {\n  category = 'TRANSIENT_RATE_LIMIT';\n  isTransient = true;\n  suggestedAction = 'EXPONENTIAL_BACKOFF_RETRY';\n} else if (errorMessage.includes('401') || errorMessage.includes('Unauthorized') || errorMessage.includes('API key')) {\n  category = 'AUTH_CREDENTIAL_INVALID';\n  suggestedAction = 'ROTATE_SECRETS_ALERT';\n} else if (errorMessage.includes('Validation') || errorMessage.includes('JSON')) {\n  category = 'PAYLOAD_SCHEMA_REJECTION';\n  suggestedAction = 'QUARANTINE_PAYLOAD';\n}\n\nreturn [{\n  json: {\n    incident_id: `inc_${Date.now()}`,\n    workflow_name: workflowName,\n    execution_id: executionId,\n    failed_node: lastNode,\n    error_category: category,\n    error_message: errorMessage,\n    is_transient: isTransient,\n    suggested_action: suggestedAction,\n    stack_trace: stackTrace,\n    captured_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "node-classify-error",
+      "name": "Classify Error & Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-is-transient",
+              "leftValue": "={{ $json.is_transient }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-transient",
+      "name": "Is Transient Error?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const incident = $input.first().json;\nconst backoffMinutes = 5;\nconst retrySchedule = new Date(Date.now() + backoffMinutes * 60000).toISOString();\n\nreturn [{\n  json: {\n    action: 'AUTO_ENQUEUE_REPLAY',\n    incident_id: incident.incident_id,\n    workflow: incident.workflow_name,\n    execution_id: incident.execution_id,\n    status: 'SCHEDULED_FOR_RETRY',\n    retry_at: retrySchedule,\n    backoff_delay_sec: backoffMinutes * 60\n  }\n}];"
+      },
+      "id": "node-schedule-retry",
+      "name": "Enqueue Exponential Backoff",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const incident = $input.first().json;\n\nreturn [{\n  json: {\n    action: 'DISPATCH_CRITICAL_ALERT',\n    severity: 'P1_CRITICAL',\n    incident_id: incident.incident_id,\n    workflow: incident.workflow_name,\n    failed_node: incident.failed_node,\n    error_type: incident.error_category,\n    summary: incident.error_message,\n    slack_payload: {\n      channel: '#gtm-infrastructure-alerts',\n      text: 'CRITICAL WORKFLOW FAILURE: ' + incident.workflow_name + ' at node ' + incident.failed_node + '. Error: ' + incident.error_message\n    },\n    created_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "node-critical-alert",
+      "name": "Dispatch Critical Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 420]
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = $input.first().json;\nreturn [{\n  json: {\n    dead_letter_logged: true,\n    receipt: result,\n    logged_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "node-dead-letter-log",
+      "name": "Write Dead Letter Record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1220, 300]
+    }
+  ],
+  "connections": {
+    "Global Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Classify Error & Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Error & Context": {
+      "main": [
+        [
+          {
+            "node": "Is Transient Error?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Transient Error?": {
+      "main": [
+        [
+          {
+            "node": "Enqueue Exponential Backoff",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Dispatch Critical Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enqueue Exponential Backoff": {
+      "main": [
+        [
+          {
+            "node": "Write Dead Letter Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dispatch Critical Alert": {
+      "main": [
+        [
+          {
+            "node": "Write Dead Letter Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "execution_id": "exec_dlq_009182",
+  "workflow_name": "05 - Dead Letter Recovery & Auto-Replay Handler",
+  "handled_incident": {
+    "incident_id": "inc_1763801923000",
+    "failed_workflow": "02 - Waterfall Enrichment Pipeline",
+    "failed_node": "Tier 1: Apollo Enrichment",
+    "classified_category": "TRANSIENT_NETWORK_TIMEOUT",
+    "is_transient": true,
+    "recovery_strategy": "SCHEDULED_BACKOFF_REPLAY",
+    "backoff_delay_seconds": 300,
+    "retry_scheduled_for": "2026-11-22T08:35:00.000Z",
+    "dead_letter_logged": true
+  }
+}

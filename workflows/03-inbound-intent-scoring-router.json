@@ -1,0 +1,185 @@
+{
+  "name": "03 - Inbound Intent Scoring & SLA Router",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "inbound-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-inbound-lead-webhook",
+      "name": "Webhook Inbound Lead",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\n\nconst email = (body.email || '').toLowerCase().trim();\nconst employees = parseInt(body.employee_count || body.headcount || 0, 10);\nconst source = (body.source || 'website').toLowerCase();\nconst intentAction = (body.intent_action || 'demo_request').toLowerCase();\nconst techStack = Array.isArray(body.tech_stack) ? body.tech_stack : (body.tech_stack || '').split(',');\n\n// 1. Firmographic Fit (0-40 pts)\nlet firmographicScore = 0;\nif (employees >= 200) firmographicScore = 40;\nelse if (employees >= 50) firmographicScore = 30;\nelse if (employees >= 15) firmographicScore = 20;\nelse firmographicScore = 10;\n\n// 2. Behavioral Intent (0-40 pts)\nlet intentScore = 0;\nif (intentAction === 'demo_request' || intentAction === 'pricing_calculator') intentScore = 40;\nelse if (intentAction === 'whitepaper_download' || intentAction === 'webinar') intentScore = 25;\nelse if (intentAction === 'newsletter_signup') intentScore = 10;\nelse intentScore = 15;\n\n// 3. Tech Stack Fit (0-20 pts)\nconst targetTech = ['salesforce', 'hubspot', 'snowflake', 'databricks', 'segment'];\nconst matches = techStack.filter(t => targetTech.includes(t.trim().toLowerCase())).length;\nconst techScore = Math.min(20, matches * 10);\n\nconst totalScore = firmographicScore + intentScore + techScore;\n\nlet routingTier = 'tier_3_nurture';\nif (totalScore >= 75) {\n  routingTier = 'tier_1_vip_sla';\n} else if (totalScore >= 50) {\n  routingTier = 'tier_2_sdr_queue';\n}\n\nreturn [{\n  json: {\n    lead: {\n      name: body.name || `${body.first_name || ''} ${body.last_name || ''}`.trim() || 'Anonymous',\n      email: email,\n      company: body.company || body.company_name || 'Unknown',\n      employees: employees,\n      intent_action: intentAction\n    },\n    scoring: {\n      firmographic_score: firmographicScore,\n      intent_score: intentScore,\n      tech_score: techScore,\n      composite_score: totalScore,\n      routing_tier: routingTier\n    },\n    evaluated_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "node-compute-score",
+      "name": "Compute Composite Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $json.scoring.routing_tier }}",
+        "rules": {
+          "rules": [
+            {
+              "value2": "tier_1_vip_sla",
+              "outputKey": "tier_1"
+            },
+            {
+              "value2": "tier_2_sdr_queue",
+              "outputKey": "tier_2"
+            },
+            {
+              "value2": "tier_3_nurture",
+              "outputKey": "tier_3"
+            }
+          ]
+        }
+      },
+      "id": "node-tier-switch",
+      "name": "Switch Routing Tier",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nreturn [{\n  json: {\n    action: 'DISPATCH_VIP',\n    lead: data.lead,\n    score: data.scoring.composite_score,\n    sla_target_minutes: 5,\n    slack_channel: '#gtm-vip-inbounds',\n    calendly_priority_link: `https://calendly.com/enterprise-sales/priority-onboarding?email=${encodeURIComponent(data.lead.email)}`,\n    routing_status: 'dispatched_priority'\n  }\n}];"
+      },
+      "id": "node-dispatch-tier1",
+      "name": "Tier 1: Priority SLA (<5m)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 180]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nreturn [{\n  json: {\n    action: 'QUEUE_SDR',\n    lead: data.lead,\n    score: data.scoring.composite_score,\n    sla_target_minutes: 60,\n    task_assigned_to: 'round_robin_sdr_pool',\n    sequence_name: 'warm_inbound_4touch_v2',\n    routing_status: 'enqueued_sdr'\n  }\n}];"
+      },
+      "id": "node-dispatch-tier2",
+      "name": "Tier 2: SDR Standard Queue",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 320]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nreturn [{\n  json: {\n    action: 'AUTO_NURTURE',\n    lead: data.lead,\n    score: data.scoring.composite_score,\n    newsletter_tag: 'low_velocity_inbound',\n    routing_status: 'enrolled_nurture'\n  }\n}];"
+      },
+      "id": "node-dispatch-tier3",
+      "name": "Tier 3: Automated Nurture",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 460]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "node-respond-router",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1280, 300]
+    }
+  ],
+  "connections": {
+    "Webhook Inbound Lead": {
+      "main": [
+        [
+          {
+            "node": "Compute Composite Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Composite Score": {
+      "main": [
+        [
+          {
+            "node": "Switch Routing Tier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch Routing Tier": {
+      "main": [
+        [
+          {
+            "node": "Tier 1: Priority SLA (<5m)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tier 2: SDR Standard Queue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tier 3: Automated Nurture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tier 1: Priority SLA (<5m)": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tier 2: SDR Standard Queue": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tier 3: Automated Nurture": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true
+  }
+}

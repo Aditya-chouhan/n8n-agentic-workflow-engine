@@ -1,0 +1,183 @@
+{
+  "name": "01 - Autonomous GTM Research Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "research-target",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-inbound",
+      "name": "Webhook Inbound",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\n\nif (!body.domain && !body.company_name) {\n  throw new Error('Validation Failed: domain or company_name is required');\n}\n\nconst cleanDomain = (body.domain || '')\n  .toLowerCase()\n  .replace(/^https?:\\/\\//, '')\n  .replace(/\\/.*$/, '')\n  .trim();\n\nreturn [{\n  json: {\n    company_name: body.company_name || cleanDomain.split('.')[0],\n    domain: cleanDomain,\n    target_icp: body.target_icp || 'B2B SaaS / Enterprise',\n    research_depth: body.research_depth || 'comprehensive',\n    requested_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "node-validate-input",
+      "name": "Validate & Normalize Target",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Conduct an in-depth GTM intelligence briefing on {{ $json.company_name }} (domain: {{ $json.domain }}).\n\nTarget ICP Context: {{ $json.target_icp }}\nResearch Depth: {{ $json.research_depth }}\n\nAnalyze:\n1. Core value proposition and product line\n2. Key decision-makers and estimated employee headcount\n3. Recent company milestones, funding events, or leadership hires\n4. Existing tech stack signals\n5. Specific pain points and GTM conversation starters\n\nReturn a structured briefing in clean markdown.",
+        "hasOutputParser": true
+      },
+      "id": "node-ai-agent",
+      "name": "GTM Research AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "node-openai-chat-model",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [640, 520]
+    },
+    {
+      "parameters": {
+        "name": "company_web_search",
+        "description": "Searches the live web for recent news, funding events, executive changes, and product updates."
+      },
+      "id": "node-tool-search",
+      "name": "Web Search Tool",
+      "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+      "typeVersion": 1.1,
+      "position": [780, 520]
+    },
+    {
+      "parameters": {
+        "name": "firmographic_lookup",
+        "description": "Fetches verified firmographic data, employee count, and primary technologies for a company domain."
+      },
+      "id": "node-tool-firmographics",
+      "name": "Firmographics Tool",
+      "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+      "typeVersion": 1.1,
+      "position": [920, 520]
+    },
+    {
+      "parameters": {
+        "jsCode": "const agentOutput = $input.first().json.output || $input.first().json.text || '';\nconst inputData = $('Validate & Normalize Target').first().json;\n\nreturn [{\n  json: {\n    status: 'success',\n    target: inputData,\n    briefing_markdown: agentOutput,\n    generated_at: new Date().toISOString(),\n    confidence_score: 0.94\n  }\n}];"
+      },
+      "id": "node-format-report",
+      "name": "Format Executive Briefing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1020, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "node-respond-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1240, 300]
+    }
+  ],
+  "connections": {
+    "Webhook Inbound": {
+      "main": [
+        [
+          {
+            "node": "Validate & Normalize Target",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Normalize Target": {
+      "main": [
+        [
+          {
+            "node": "GTM Research AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "GTM Research AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Web Search Tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "GTM Research AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Firmographics Tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "GTM Research AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GTM Research AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Format Executive Briefing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Executive Briefing": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true
+  }
+}

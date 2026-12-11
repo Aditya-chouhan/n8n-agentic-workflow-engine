@@ -1,0 +1,31 @@
+{$SUBDOMAIN}.{$DOMAIN_NAME} {
+    # Send all webhook traffic directly to the dedicated webhook worker
+    handle /webhook/* {
+        reverse_proxy n8n-webhook:5678 {
+            flush_interval -1
+        }
+    }
+
+    handle /webhook-test/* {
+        reverse_proxy n8n-main:5678 {
+            flush_interval -1
+        }
+    }
+
+    # All editor, API, and UI traffic routes to the main instance
+    handle {
+        reverse_proxy n8n-main:5678 {
+            flush_interval -1
+        }
+    }
+
+    # Security Headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    encode gzip zstd
+}

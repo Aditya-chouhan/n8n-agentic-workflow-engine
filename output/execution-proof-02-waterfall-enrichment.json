@@ -1,0 +1,43 @@
+{
+  "execution_id": "exec_wf_enrich_410294",
+  "workflow_name": "02 - Waterfall Enrichment Pipeline",
+  "status": "success",
+  "started_at": "2026-11-22T08:22:11.004Z",
+  "finished_at": "2026-11-22T08:22:12.890Z",
+  "duration_ms": 1886,
+  "waterfall_execution": {
+    "target": {
+      "name": "Sarah Chen",
+      "company": "Vercel",
+      "domain": "vercel.com"
+    },
+    "cascade_steps": [
+      {
+        "step": 1,
+        "provider": "apollo",
+        "action": "people/match",
+        "result": "MISS",
+        "credits_consumed": 0,
+        "duration_ms": 720
+      },
+      {
+        "step": 2,
+        "provider": "hunter",
+        "action": "email-finder",
+        "result": "HIT",
+        "resolved_email": "sarah.chen@vercel.com",
+        "confidence": 92,
+        "credits_consumed": 1,
+        "duration_ms": 640
+      }
+    ],
+    "final_resolved_contact": {
+      "full_name": "Sarah Chen",
+      "email": "sarah.chen@vercel.com",
+      "company": "Vercel",
+      "domain": "vercel.com",
+      "verified_deliverable": true,
+      "winning_provider": "hunter"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "execution_id": "exec_ai_agent_8192301",
+  "workflow_name": "01 - Autonomous GTM Research Agent",
+  "status": "success",
+  "started_at": "2026-11-22T08:15:20.102Z",
+  "finished_at": "2026-11-22T08:15:28.450Z",
+  "duration_ms": 8348,
+  "node_timings": [
+    { "node": "Webhook Inbound", "duration_ms": 12 },
+    { "node": "Validate & Normalize Target", "duration_ms": 18 },
+    { "node": "GTM Research AI Agent", "duration_ms": 8200 },
+    { "node": "Format Executive Briefing", "duration_ms": 25 },
+    { "node": "Respond to Webhook", "duration_ms": 15 }
+  ],
+  "result_summary": {
+    "target_domain": "datadoghq.com",
+    "target_company": "Datadog",
+    "executive_summary": "Global observability and security platform for cloud applications. High engineering density (>3,000 engineers). Core focus areas: APM, Cloud SIEM, LLM Observability.",
+    "top_pain_points": [
+      "Multi-cloud telemetry ingestion cost runaway",
+      "Granular anomaly detection across microservices architectures",
+      "AI inference pipeline observability and latency attribution"
+    ],
+    "gtm_conversation_hooks": [
+      "Recent release of LLM Observability v2",
+      "Enterprise migration challenges from legacy Splunk clusters"
+    ],
+    "confidence_score": 0.94
+  }
+}

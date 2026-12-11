@@ -1,0 +1,331 @@
+{
+  "name": "02 - Waterfall Enrichment Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "enrich-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-wf-webhook",
+      "name": "Webhook Inbound Lead",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\n\nconst firstName = (body.first_name || '').trim();\nconst lastName = (body.last_name || '').trim();\nconst company = (body.company || body.company_name || '').trim();\nconst domain = (body.domain || '')\n  .toLowerCase()\n  .replace(/^https?:\\/\\//, '')\n  .replace(/\\/.*$/, '')\n  .trim();\n\nif (!firstName || (!domain && !company)) {\n  throw new Error('Validation Error: first_name and domain/company are required');\n}\n\nreturn [{\n  json: {\n    first_name: firstName,\n    last_name: lastName,\n    company_name: company,\n    domain: domain,\n    linkedin_url: body.linkedin_url || null,\n    waterfall_trail: [],\n    resolved_email: null,\n    provider_source: null,\n    status: 'pending'\n  }\n}];"
+      },
+      "id": "node-wf-normalize",
+      "name": "Normalize Contact Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apollo.io/v1/people/match",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Cache-Control",
+              "value": "no-cache"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"first_name\": \"{{ $json.first_name }}\",\n  \"last_name\": \"{{ $json.last_name }}\",\n  \"domain\": \"{{ $json.domain }}\"\n}",
+        "options": {
+          "timeout": 8000
+        }
+      },
+      "id": "node-tier1-apollo",
+      "name": "Tier 1: Apollo Enrichment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [640, 300],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-apollo-email-found",
+              "leftValue": "={{ $json.person?.email || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-apollo-found",
+      "name": "Apollo Hit?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [860, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const apolloData = $input.first().json;\nconst lead = $('Normalize Contact Payload').first().json;\n\nlead.resolved_email = apolloData.person.email;\nlead.title = apolloData.person.title || null;\nlead.provider_source = 'apollo';\nlead.waterfall_trail.push({\n  provider: 'apollo',\n  status: 'hit',\n  cost_credits: 1,\n  timestamp: new Date().toISOString()\n});\n\nreturn [{ json: lead }];"
+      },
+      "id": "node-record-apollo-hit",
+      "name": "Record Apollo Hit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 200]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.hunter.io/v2/email-finder",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "domain",
+              "value": "={{ $('Normalize Contact Payload').first().json.domain }}"
+            },
+            {
+              "name": "first_name",
+              "value": "={{ $('Normalize Contact Payload').first().json.first_name }}"
+            },
+            {
+              "name": "last_name",
+              "value": "={{ $('Normalize Contact Payload').first().json.last_name }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 8000
+        }
+      },
+      "id": "node-tier2-hunter",
+      "name": "Tier 2: Hunter Fallback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, 420],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-hunter-email-found",
+              "leftValue": "={{ $json.data?.email || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-hunter-found",
+      "name": "Hunter Hit?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1320, 420]
+    },
+    {
+      "parameters": {
+        "jsCode": "const hunterData = $input.first().json;\nconst lead = $('Normalize Contact Payload').first().json;\n\nlead.resolved_email = hunterData.data.email;\nlead.confidence_score = hunterData.data.score || 85;\nlead.provider_source = 'hunter';\nlead.waterfall_trail.push({\n  provider: 'apollo',\n  status: 'miss',\n  cost_credits: 0\n});\nlead.waterfall_trail.push({\n  provider: 'hunter',\n  status: 'hit',\n  cost_credits: 1,\n  timestamp: new Date().toISOString()\n});\n\nreturn [{ json: lead }];"
+      },
+      "id": "node-record-hunter-hit",
+      "name": "Record Hunter Hit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1540, 360]
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $('Normalize Contact Payload').first().json;\nlead.resolved_email = null;\nlead.status = 'unresolved';\nlead.waterfall_trail.push({ provider: 'apollo', status: 'miss', cost_credits: 0 });\nlead.waterfall_trail.push({ provider: 'hunter', status: 'miss', cost_credits: 0 });\n\nreturn [{ json: lead }];"
+      },
+      "id": "node-waterfall-exhausted",
+      "name": "Waterfall Exhausted",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1540, 520]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n\nconst isVerified = Boolean(item.resolved_email);\nreturn [{\n  json: {\n    success: isVerified,\n    contact: {\n      name: `${item.first_name} ${item.last_name}`.trim(),\n      email: item.resolved_email,\n      company: item.company_name,\n      domain: item.domain,\n      title: item.title || null\n    },\n    attribution: {\n      primary_provider: item.provider_source,\n      waterfall_depth: item.waterfall_trail.length,\n      trail: item.waterfall_trail\n    },\n    evaluated_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "node-compile-unified-record",
+      "name": "Compile Unified Record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1800, 320]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.success ? 200 : 404 }}"
+        }
+      },
+      "id": "node-respond-enrichment",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2040, 320]
+    }
+  ],
+  "connections": {
+    "Webhook Inbound Lead": {
+      "main": [
+        [
+          {
+            "node": "Normalize Contact Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Contact Payload": {
+      "main": [
+        [
+          {
+            "node": "Tier 1: Apollo Enrichment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tier 1: Apollo Enrichment": {
+      "main": [
+        [
+          {
+            "node": "Apollo Hit?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apollo Hit?": {
+      "main": [
+        [
+          {
+            "node": "Record Apollo Hit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tier 2: Hunter Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Apollo Hit": {
+      "main": [
+        [
+          {
+            "node": "Compile Unified Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tier 2: Hunter Fallback": {
+      "main": [
+        [
+          {
+            "node": "Hunter Hit?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hunter Hit?": {
+      "main": [
+        [
+          {
+            "node": "Record Hunter Hit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Waterfall Exhausted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Hunter Hit": {
+      "main": [
+        [
+          {
+            "node": "Compile Unified Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Waterfall Exhausted": {
+      "main": [
+        [
+          {
+            "node": "Compile Unified Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compile Unified Record": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true
+  }
+}

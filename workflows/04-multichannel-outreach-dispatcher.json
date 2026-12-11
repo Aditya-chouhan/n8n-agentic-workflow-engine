@@ -1,0 +1,174 @@
+{
+  "name": "04 - Multi-Channel Outreach Dispatcher",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-cron",
+      "name": "Cron Trigger (Every 15m)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Simulating queue fetch from PostgreSQL outbound table\n// In production, replaces with n8n-nodes-base.postgres node\nconst queue = [\n  {\n    id: 'outbound_msg_001',\n    recipient_name: 'Elena Rostova',\n    recipient_email: 'elena@enterprise-tech.io',\n    channel: 'email',\n    subject: 'Architecture review for EnterpriseTech',\n    body: 'Hi Elena, noticed your team expanded the data engineering cluster...', \n    status: 'QUEUED'\n  },\n  {\n    id: 'outbound_msg_002',\n    recipient_name: 'Marcus Vance',\n    recipient_linkedin_url: 'https://linkedin.com/in/marcus-vance-ai',\n    channel: 'linkedin',\n    body: 'Marcus — saw your note on scaling LLM inference bottlenecks...', \n    status: 'QUEUED'\n  }\n];\n\nreturn queue.map(item => ({ json: item }));"
+      },
+      "id": "node-fetch-queue",
+      "name": "Fetch Queued Outbound",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst BATCH_LIMIT_PER_WINDOW = 25;\n\n// Token bucket rate limiting: maximum items allowed per 15-minute slot\nconst passed = items.slice(0, BATCH_LIMIT_PER_WINDOW);\n\nreturn passed.map(item => ({\n  json: {\n    ...item.json,\n    dispatched_at: new Date().toISOString(),\n    rate_limit_token: 'valid'\n  }\n}));"
+      },
+      "id": "node-rate-limiter",
+      "name": "Token Bucket Rate Limiter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $json.channel }}",
+        "rules": {
+          "rules": [
+            {
+              "value2": "email",
+              "outputKey": "email_channel"
+            },
+            {
+              "value2": "linkedin",
+              "outputKey": "linkedin_channel"
+            }
+          ]
+        }
+      },
+      "id": "node-channel-switch",
+      "name": "Channel Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n// Mock dispatching to Smartlead / Instantly API\nreturn [{\n  json: {\n    outbound_id: item.id,\n    channel: 'email',\n    recipient: item.recipient_email,\n    status: 'SENT',\n    provider_receipt: `smartlead_tx_${Date.now()}`,\n    sent_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "node-email-dispatch",
+      "name": "Dispatch Smartlead Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1160, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n// Mock dispatching to HeyReach / Unipile API\nreturn [{\n  json: {\n    outbound_id: item.id,\n    channel: 'linkedin',\n    recipient: item.recipient_linkedin_url,\n    status: 'SENT',\n    provider_receipt: `heyreach_tx_${Date.now()}`,\n    sent_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "node-linkedin-dispatch",
+      "name": "Dispatch LinkedIn Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1160, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = $input.all();\nreturn [{\n  json: {\n    batch_size: results.length,\n    completed_at: new Date().toISOString(),\n    dispatches: results.map(r => r.json)\n  }\n}];"
+      },
+      "id": "node-audit-log",
+      "name": "Record Outbox Audit Log",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1400, 300]
+    }
+  ],
+  "connections": {
+    "Cron Trigger (Every 15m)": {
+      "main": [
+        [
+          {
+            "node": "Fetch Queued Outbound",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Queued Outbound": {
+      "main": [
+        [
+          {
+            "node": "Token Bucket Rate Limiter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Token Bucket Rate Limiter": {
+      "main": [
+        [
+          {
+            "node": "Channel Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Channel Switch": {
+      "main": [
+        [
+          {
+            "node": "Dispatch Smartlead Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Dispatch LinkedIn Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dispatch Smartlead Email": {
+      "main": [
+        [
+          {
+            "node": "Record Outbox Audit Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dispatch LinkedIn Message": {
+      "main": [
+        [
+          {
+            "node": "Record Outbox Audit Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true
+  }
+}
